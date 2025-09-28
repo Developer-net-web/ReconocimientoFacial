@@ -1,0 +1,186 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Reconocimiento Facial";
+}
+
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <title>Reconocimiento facial – Cámara o Imagen</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        body {
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+            margin: 0;
+            padding: 16px;
+            background: #0b0f12;
+            color: #f2f5f7;
+        }
+
+        h1 {
+            font-size: 20px;
+            margin: 0 0 12px;
+        }
+
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 320px;
+            gap: 16px;
+            align-items: start;
+        }
+
+        .video-wrap {
+            position: relative;
+            width: 100%;
+            max-width: 960px;
+            aspect-ratio: 16/9;
+            background: #111;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        video, img, canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain; 
+            background: transparent; 
+        }
+
+        .video-wrap {
+            background: #111;
+        }
+
+        .panel {
+            background: #141a20;
+            border: 1px solid #212a33;
+            border-radius: 8px;
+            padding: 12px;
+        }
+
+        .row {
+            margin-bottom: 10px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        code, pre {
+            background: #0f1419;
+            color: #e5e7eb;
+            padding: 8px;
+            border-radius: 6px;
+            display: block;
+            overflow: auto;
+            max-height: 220px;
+            font-size: 12px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: #203040;
+        }
+
+        .ok {
+            background: #133b2f;
+        }
+
+        .warn {
+            background: #4b2b2b;
+        }
+
+        button, label.btn {
+            background: #1e2936;
+            color: #e5e7eb;
+            border: 1px solid #2b3a48;
+            border-radius: 6px;
+            padding: 8px 10px;
+            cursor: pointer;
+        }
+
+            button:disabled {
+                opacity: .6;
+                cursor: not-allowed;
+            }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw; /* ancho toda la ventana */
+            height: 100vh; /* alto toda la ventana */
+            background: rgba(0,0,0,0.5); /* semi-transparente */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+
+            .loader img {
+                position: static !important; /* vuelve a flujo normal */
+                width: 200px;
+                height: 200px;
+                object-fit: none; /* opcional */
+                display: block; /* por si acaso, para centrar exacto */
+                margin: 0; /* sin márgenes raros */
+            }
+
+    </style>
+</head>
+<body>
+    <!-- Contenedor loader -->
+    <div id="loader" class="loader" style="display:none;">
+        <img src="./GIF/loading.gif" alt="Cargando..." />        
+    </div>
+
+    <h1>Demo: Reconocimiento facial (face-api.js)</h1>
+    <div class="container">
+        <div class="video-wrap">
+            <video id="video" autoplay muted playsinline></video>
+            <img id="imagePreview" alt="Imagen cargada" style="display:none;" />
+            <canvas id="overlay"></canvas>
+        </div>
+        <div class="panel">
+            <div class="row">
+                <button id="btnStart">Usar cámara</button>
+                <label class="btn" for="fileInput">Cargar imagen</label>
+                <input id="fileInput" type="file" accept="image/*" />
+                <span id="status" class="badge">Modelos: cargando…</span>
+            </div>
+            <div class="row">
+                <strong>Gesto:</strong> <span id="gesture">—</span>
+            </div>
+            <div class="row">
+                <strong>Estado de ánimo:</strong> <span id="emotion">—</span>
+            </div>
+            <div class="row">
+                <strong>Edad y género:</strong> <span id="ageGender">—</span>
+            </div>
+            <div class="row" style="flex-direction:column; align-items:stretch;">
+                <strong>Coordenadas (bbox):</strong>
+                <pre id="bbox">—</pre>
+            </div>
+            <div class="row" style="flex-direction:column; align-items:stretch;">
+                <strong>Landmarks (ejemplo 10 pts):</strong>
+                <pre id="landmarks">—</pre>
+            </div>            
+        </div>
+    </div>
+
+    <!-- face-api.js desde CDN -->
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+    <!-- Reconocimiento Facial JS -->
+    <script defer type="module" src="./js/ReconocimientoFacial.js"></script>
+</body>
+</html>
