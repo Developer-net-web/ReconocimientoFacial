@@ -1,186 +1,223 @@
 ﻿@page
 @model IndexModel
+
 @{
     ViewData["Title"] = "Reconocimiento Facial";
 }
 
-<!doctype html>
-<html lang="es">
-<head>
-    <meta charset="utf-8" />
-    <title>Reconocimiento facial – Cámara o Imagen</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <style>
-        body {
-            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
-            margin: 0;
-            padding: 16px;
-            background: #0b0f12;
-            color: #f2f5f7;
-        }
+@section Styles {
+    <link rel="stylesheet" href="~/css/reconocimiento-facial.css" asp-append-version="true" />
+}
 
-        h1 {
-            font-size: 20px;
-            margin: 0 0 12px;
-        }
+<div class="face-page">
 
-        .container {
-            display: grid;
-            grid-template-columns: 1fr 320px;
-            gap: 16px;
-            align-items: start;
-        }
-
-        .video-wrap {
-            position: relative;
-            width: 100%;
-            max-width: 960px;
-            aspect-ratio: 16/9;
-            background: #111;
-            border-radius: 8px;
-            overflow: hidden;
-        }
-        
-        video, img, canvas {
-            position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: contain; 
-            background: transparent; 
-        }
-
-        .video-wrap {
-            background: #111;
-        }
-
-        .panel {
-            background: #141a20;
-            border: 1px solid #212a33;
-            border-radius: 8px;
-            padding: 12px;
-        }
-
-        .row {
-            margin-bottom: 10px;
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        code, pre {
-            background: #0f1419;
-            color: #e5e7eb;
-            padding: 8px;
-            border-radius: 6px;
-            display: block;
-            overflow: auto;
-            max-height: 220px;
-            font-size: 12px;
-        }
-
-        .badge {
-            display: inline-block;
-            padding: 3px 8px;
-            border-radius: 999px;
-            background: #203040;
-        }
-
-        .ok {
-            background: #133b2f;
-        }
-
-        .warn {
-            background: #4b2b2b;
-        }
-
-        button, label.btn {
-            background: #1e2936;
-            color: #e5e7eb;
-            border: 1px solid #2b3a48;
-            border-radius: 6px;
-            padding: 8px 10px;
-            cursor: pointer;
-        }
-
-            button:disabled {
-                opacity: .6;
-                cursor: not-allowed;
-            }
-
-        input[type="file"] {
-            display: none;
-        }
-
-        .loader {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw; /* ancho toda la ventana */
-            height: 100vh; /* alto toda la ventana */
-            background: rgba(0,0,0,0.5); /* semi-transparente */
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 9999;
-        }
-
-            .loader img {
-                position: static !important; /* vuelve a flujo normal */
-                width: 200px;
-                height: 200px;
-                object-fit: none; /* opcional */
-                display: block; /* por si acaso, para centrar exacto */
-                margin: 0; /* sin márgenes raros */
-            }
-
-    </style>
-</head>
-<body>
-    <!-- Contenedor loader -->
-    <div id="loader" class="loader" style="display:none;">
-        <img src="./GIF/loading.gif" alt="Cargando..." />        
-    </div>
-
-    <h1>Demo: Reconocimiento facial (face-api.js)</h1>
-    <div class="container">
-        <div class="video-wrap">
-            <video id="video" autoplay muted playsinline></video>
-            <img id="imagePreview" alt="Imagen cargada" style="display:none;" />
-            <canvas id="overlay"></canvas>
+    <!-- Encabezado -->
+    <section class="page-heading">
+        <div>
+            <span class="section-eyebrow">COMPUTER VISION</span>
+            <h1>Reconocimiento facial</h1>
+            <p>
+                Detecta rostros, analiza expresiones y obtiene información
+                facial mediante inteligencia artificial.
+            </p>
         </div>
-        <div class="panel">
-            <div class="row">
-                <button id="btnStart">Usar cámara</button>
-                <label class="btn" for="fileInput">Cargar imagen</label>
-                <input id="fileInput" type="file" accept="image/*" />
-                <span id="status" class="badge">Modelos: cargando…</span>
-            </div>
-            <div class="row">
-                <strong>Gesto:</strong> <span id="gesture">—</span>
-            </div>
-            <div class="row">
-                <strong>Estado de ánimo:</strong> <span id="emotion">—</span>
-            </div>
-            <div class="row">
-                <strong>Edad y género:</strong> <span id="ageGender">—</span>
-            </div>
-            <div class="row" style="flex-direction:column; align-items:stretch;">
-                <strong>Coordenadas (bbox):</strong>
-                <pre id="bbox">—</pre>
-            </div>
-            <div class="row" style="flex-direction:column; align-items:stretch;">
-                <strong>Landmarks (ejemplo 10 pts):</strong>
-                <pre id="landmarks">—</pre>
-            </div>            
-        </div>
-    </div>
 
-    <!-- face-api.js desde CDN -->
+        <div class="model-status">
+            <span class="status-indicator"></span>
+            <span id="status" class="status-text">Cargando modelos...</span>
+        </div>
+    </section>
+
+    <!-- Contenido principal -->
+    <section class="face-workspace">
+
+        <!-- Panel de visualización -->
+        <div class="workspace-main">
+
+            <div class="card-panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h2>Área de análisis</h2>
+                        <p>Selecciona una imagen o activa tu cámara.</p>
+                    </div>
+
+                    <span class="live-badge">
+                        <span></span>
+                        Face Detection
+                    </span>
+                </div>
+
+                <!-- Cámara / Imagen -->
+                <div class="video-wrap" id="videoWrap">
+
+                    <div class="media-placeholder" id="mediaPlaceholder">
+                        <div class="placeholder-icon">◎</div>
+                        <h3>Área de visualización</h3>
+                        <p>
+                            Activa tu cámara o selecciona una imagen
+                            para comenzar el análisis.
+                        </p>
+                    </div>
+
+                    <video id="video" autoplay muted playsinline></video>
+
+                    <img id="imagePreview"
+                         alt="Imagen cargada para análisis"
+                         style="display:none;" />
+
+                    <canvas id="overlay"></canvas>
+
+                    <div class="media-overlay-label">
+                        <span class="recording-dot"></span>
+                        Área de detección
+                    </div>
+                </div>
+
+                <!-- Acciones -->
+                <div class="media-actions">
+
+                    <div class="action-group">
+                        <button type="button" id="btnStart" class="btn-primary-custom">
+                            <span>◎</span>
+                            Activar cámara
+                        </button>
+
+                        <label for="fileInput" class="btn-secondary-custom">
+                            <span>↑</span>
+                            Cargar imagen
+                        </label>
+
+                        <input id="fileInput"
+                               type="file"
+                               accept="image/*" />
+                    </div>
+
+                    <span class="action-hint">
+                        Formatos compatibles: JPG, PNG y WEBP
+                    </span>
+
+                </div>
+
+            </div>
+
+            <!-- Información técnica -->
+            <div class="card-panel technical-panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h2>Información técnica</h2>
+                        <p>Datos obtenidos durante la detección facial.</p>
+                    </div>
+
+                    <span class="technical-badge">DEBUG DATA</span>
+                </div>
+
+                <div class="technical-grid">
+
+                    <div class="technical-item">
+                        <label>Coordenadas faciales (Bounding Box)</label>
+                        <pre id="bbox">Esperando detección...</pre>
+                    </div>
+
+                    <div class="technical-item">
+                        <label>Puntos de referencia (Landmarks)</label>
+                        <pre id="landmarks">Esperando detección...</pre>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Panel de resultados -->
+        <aside class="workspace-sidebar">
+
+            <div class="card-panel results-panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h2>Resultados del análisis</h2>
+                        <p>Información del rostro detectado.</p>
+                    </div>
+                </div>
+
+                <div class="analysis-section">
+                    <div class="analysis-heading">
+                        <span class="analysis-icon expression-icon">☺</span>
+                        <div>
+                            <label>Expresión facial</label>
+                            <small>Gesto identificado</small>
+                        </div>
+                    </div>
+
+                    <div class="analysis-value" id="gesture">—</div>
+                </div>
+
+                <div class="analysis-divider"></div>
+
+                <div class="analysis-section">
+                    <div class="analysis-heading">
+                        <span class="analysis-icon emotion-icon">◉</span>
+                        <div>
+                            <label>Estado de ánimo</label>
+                            <small>Expresión predominante</small>
+                        </div>
+                    </div>
+
+                    <div class="analysis-value" id="emotion">—</div>
+                </div>
+
+                <div class="analysis-divider"></div>
+
+                <div class="analysis-section">
+                    <div class="analysis-heading">
+                        <span class="analysis-icon profile-icon">♙</span>
+                        <div>
+                            <label>Edad y género estimados</label>
+                            <small>Predicción del modelo</small>
+                        </div>
+                    </div>
+
+                    <div class="analysis-value" id="ageGender">—</div>
+                </div>
+
+            </div>
+
+            <!-- Información adicional -->
+            <div class="info-card">
+                <div class="info-icon">✦</div>
+                <h3>Inteligencia artificial</h3>
+                <p>
+                    El análisis utiliza modelos de aprendizaje automático
+                    para detectar características faciales directamente
+                    desde el navegador.
+                </p>
+                <span>Powered by face-api.js</span>
+            </div>
+
+            <div class="privacy-note">
+                <span>ⓘ</span>
+                Las estimaciones son resultados probabilísticos y no
+                representan una identificación personal.
+            </div>
+
+        </aside>
+
+    </section>
+
+</div>
+
+<!-- Loader -->
+<div id="loader" class="loader" style="display:none;">
+    <div class="loader-content">
+        <div class="loader-spinner"></div>
+        <strong>Procesando imagen</strong>
+        <span>Analizando características faciales...</span>
+    </div>
+</div>
+
+@section Scripts {
     <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
-
-    <!-- Reconocimiento Facial JS -->
-    <script defer type="module" src="./js/ReconocimientoFacial.js"></script>
-</body>
-</html>
+    <script defer type="module" src="~/js/ReconocimientoFacial.js" asp-append-version="true"></script>
+}

@@ -1,463 +1,703 @@
-﻿//#region Constantes
+﻿
+"use strict";
+
+//#region SMART ADMIN - RECONOCIMIENTO FACIAL
+
+//#region Imports / Selectors
 
 const UI = {
-    video: document.getElementById('video'),
-    image: document.getElementById('imagePreview'),
-    overlay: document.getElementById('overlay'),
-    status: document.getElementById('status'),
-    btnStart: document.getElementById('btnStart'),
-    fileInput: document.getElementById('fileInput'),
-    gesture: document.getElementById('gesture'),
-    emotion: document.getElementById('emotion'),
-    bbox: document.getElementById('bbox'),
-    landmarks: document.getElementById('landmarks'),
-    ageGender: document.getElementById('ageGender')
+    video: document.getElementById("video"),
+    image: document.getElementById("imagePreview"),
+    overlay: document.getElementById("overlay"),
+    status: document.getElementById("status"),
+    btnStart: document.getElementById("btnStart"),
+    btnStop: document.getElementById("btnStop"),
+    fileInput: document.getElementById("fileInput"),
+    gesture: document.getElementById("gesture"),
+    emotion: document.getElementById("emotion"),
+    bbox: document.getElementById("bbox"),
+    landmarks: document.getElementById("landmarks"),
+    ageGender: document.getElementById("ageGender"),
+    loader: document.getElementById("loader"),
+    placeholder: document.getElementById("mediaPlaceholder")
 };
 
-const MODEL_URL = 'https://cdn.jsdelivr.net/gh/cgarciagl/face-api.js@0.22.2/weights';
+const MODEL_URL = "https://cdn.jsdelivr.net/gh/cgarciagl/face-api.js@0.22.2/weights";
 
 const THRESHOLDS = Object.freeze({
     SMILE: 0.7,
     MOUTH_OPEN: 0.32,
-    EYE_CLOSED: 0.19    
+    EYE_CLOSED: 0.19
 });
 
-// Emociones en español
 const EMOTION_ES = Object.freeze({
-    neutral: 'Neutral',
-    happy: 'Feliz',
-    sad: 'Triste',
-    angry: 'Enojado',
-    fearful: 'Temeroso',
-    disgusted: 'Disgustado',
-    surprised: 'Sorprendido'
+    neutral: "Neutral",
+    happy: "Feliz",
+    sad: "Triste",
+    angry: "Enojado",
+    fearful: "Temeroso",
+    disgusted: "Disgustado",
+    surprised: "Sorprendido"
 });
 
 //#endregion
 
 //#region Variables
 
-let ctx; // Variable para dibujar encima del video o la imagen en el canvas.
-let currentMode = 'idle'; // Inicializa currentMode en modo Reposo o Inactivo
-let detectLoopHandle = null; // Sirve para cancelar o reiniciar el requestAnimationFrame cuando cambias de estado en tu aplicación.
+let ctx = null;
+let currentMode = "idle";
+let detectLoopHandle = null;
+let detectionRunning = false;
+let modeVersion = 0;
 
 //#endregion
 
 //#region Eventos
 
-UI.btnStart.addEventListener('click', startCameraMode);
-UI.fileInput.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
+UI.btnStart.addEventListener("click", startCameraMode);
 
-    // Valida si se selecciono un archivo
+UI.btnStop?.addEventListener("click", stopCameraMode);
+
+UI.fileInput.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+
     if (!file) return;
 
-    // Inicia en Modo Imagen
     await startImageMode(file);
+
+    // Permite volver a seleccionar la misma imagen.
+    UI.fileInput.value = "";
 });
 
 //#endregion
 
-//#region Carga modelos
+//#region Carga de modelos
 
-// Cargar Modelos
 async function loadModels() {
-    UI.status.textContent = 'Modelos: cargando…';
+    setStatus("Cargando modelos de inteligencia artificial...", "loading");
+
     await Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL), //68 landmarks                     
-        faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL), //emociones
-        faceapi.nets.ageGenderNet.loadFromUri(MODEL_URL), //edad y género 
-        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL) //más preciso en fotos
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL),
+        faceapi.nets.ageGenderNet.loadFromUri(MODEL_URL),
+        faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL)
     ]);
-    UI.status.textContent = 'Modelos: OK';
-    UI.status.classList.add('ok');
+
+    setStatus("Modelos cargados correctamente", "ready");
 }
 
 //#endregion
 
-//#region Funciones
+//#region Funciones de interfaz
 
-//Dibuja el contador de caras en la esquina superior izquierda del canvas
+function setStatus(message, state = "loading") {
+    UI.status.textContent = message;
+
+    const container = UI.status.closest(".model-status");
+
+    if (container) {
+        container.dataset.state = state;
+    }
+}
+
+function showLoader() {
+    UI.loader.style.display = "flex";
+}
+
+function hideLoader() {
+    UI.loader.style.display = "none";
+}
+
+function showPlaceholder() {
+    if (UI.placeholder) {
+        UI.placeholder.style.display = "flex";
+    }
+}
+
+function hidePlaceholder() {
+    if (UI.placeholder) {
+        UI.placeholder.style.display = "none";
+    }
+}
+
+function showEmptyResults(message = "Esperando detección...") {
+    UI.gesture.textContent = message;
+    UI.emotion.textContent = "—";
+    UI.ageGender.textContent = "—";
+    UI.bbox.textContent = "—";
+    UI.landmarks.textContent = "—";
+}
+
+function resetUI() {
+    clearOverlay();
+    showEmptyResults();
+}
+
+function setAnalysisEmpty(message = "No se detectaron rostros") {
+    showEmptyResults(message);
+}
+
+//#endregion
+
+//#region Funciones auxiliares
+
+function formatAgeGenderES(age, gender, probability) {
+    if (age == null || gender == null) return "";
+
+    const genderES = gender === "male" ? "Hombre" : "Mujer";
+    const estimatedAge = Math.round(age);
+    const confidence = typeof probability === "number"
+        ? ` (${probability.toFixed(2)})`
+        : "";
+
+    return `${genderES} ~${estimatedAge} años${confidence}`;
+}
+
+function fitCanvasTo(element) {
+    UI.overlay.width = element.videoWidth ||
+        element.naturalWidth ||
+        element.clientWidth;
+
+    UI.overlay.height = element.videoHeight ||
+        element.naturalHeight ||
+        element.clientHeight;
+
+    ctx = UI.overlay.getContext("2d");
+}
+
+function clearOverlay() {
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, UI.overlay.width, UI.overlay.height);
+}
+
+function tinyOptions({ size = 416, score = 0.5 } = {}) {
+    return new faceapi.TinyFaceDetectorOptions({
+        inputSize: size,
+        scoreThreshold: score
+    });
+}
+
+function ssdOptions({ minConfidence = 0.2, maxResults = 50 } = {}) {
+    return new faceapi.SsdMobilenetv1Options({
+        minConfidence,
+        maxResults
+    });
+}
+
+function sortDetectionsTopLeft(detections) {
+    const rowHeight = 40;
+
+    return detections.slice().sort((a, b) => {
+        const ay = a.detection.box.y;
+        const by = b.detection.box.y;
+
+        if (Math.abs(ay - by) > rowHeight) {
+            return ay - by;
+        }
+
+        return a.detection.box.x - b.detection.box.x;
+    });
+}
+
+//#endregion
+
+//#region Funciones de análisis facial
+
+function eyeAspectRatio(points) {
+    const distance = (a, b) => Math.hypot(
+        a.x - b.x,
+        a.y - b.y
+    );
+
+    return (
+        distance(points[1], points[5]) +
+        distance(points[2], points[4])
+    ) / (2 * distance(points[0], points[3]));
+}
+
+function mouthOpenRatio(mouthPoints) {
+    const distance = (a, b) => Math.hypot(
+        a.x - b.x,
+        a.y - b.y
+    );
+
+    const vertical = distance(mouthPoints[14], mouthPoints[18]);
+    const horizontal = distance(mouthPoints[12], mouthPoints[16]);
+
+    return horizontal ? vertical / horizontal : 0;
+}
+
+function inferGesture(landmarks, expressions) {
+    const leftEye = [36, 37, 38, 39, 40, 41].map(i => landmarks[i]);
+    const rightEye = [42, 43, 44, 45, 46, 47].map(i => landmarks[i]);
+    const mouth = Array.from({ length: 20 }, (_, i) => landmarks[i + 48]);
+
+    const leftEAR = eyeAspectRatio(leftEye);
+    const rightEAR = eyeAspectRatio(rightEye);
+    const mouthRatio = mouthOpenRatio(mouth);
+
+    const smiling = (expressions.happy ?? 0) >= THRESHOLDS.SMILE;
+    const leftClosed = leftEAR < THRESHOLDS.EYE_CLOSED;
+    const rightClosed = rightEAR < THRESHOLDS.EYE_CLOSED;
+    const mouthOpen = mouthRatio > THRESHOLDS.MOUTH_OPEN;
+
+    if (smiling && !leftClosed && !rightClosed) return "😊 Sonrisa";
+    if (leftClosed && !rightClosed) return "😉 Guiño (ojo izquierdo)";
+    if (rightClosed && !leftClosed) return "😉 Guiño (ojo derecho)";
+    if (mouthOpen) return "😮 Boca abierta";
+    if (leftClosed && rightClosed) return "😴 Ojos cerrados";
+
+    return "—";
+}
+
+function dominantEmotionES(expressions) {
+    const entries = Object.entries(expressions ?? {});
+
+    if (!entries.length) return "—";
+
+    const [emotion, probability] = entries.reduce(
+        (previous, current) => current[1] > previous[1] ? current : previous
+    );
+
+    const label = EMOTION_ES[emotion] ?? emotion;
+
+    return `${label} (${probability.toFixed(2)})`;
+}
+
+//#endregion
+
+//#region Funciones de dibujo
+
 function drawFaceCountBadge(count) {
-    const text = `${count} cara${count === 1 ? '' : 's'}`;
-    ctx.font = '13px system-ui';
-    const w = Math.max(90, ctx.measureText(text).width + 14);
-    const h = 22;
-    const x = 10, y = 10;
+    const text = `${count} rostro${count === 1 ? "" : "s"}`;
 
-    ctx.fillStyle = '#0b0f12cc';
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#e5e7eb';
-    ctx.fillText(text, x + 7, y + 15);
+    ctx.font = "13px system-ui";
+
+    const width = Math.max(90, ctx.measureText(text).width + 14);
+    const height = 22;
+
+    ctx.fillStyle = "#0b0f12cc";
+    ctx.fillRect(10, 10, width, height);
+
+    ctx.fillStyle = "#e5e7eb";
+    ctx.fillText(text, 17, 25);
 }
 
-//Formatea edad y género en español
-function formatAgeGenderES(age, gender, prob) {
-    if (age == null || gender == null) return '';
-    const generoES = gender === 'male' ? 'Hombre' : 'Mujer';
-    const edadAprox = Math.round(age);
-    const p = typeof prob === 'number' ? ` (${prob.toFixed(2)})` : '';
-    return `${generoES} ~${edadAprox}${p}`;
-}
+function drawDetection(detection, extraLines = [], indexLabel = null) {
+    const { x, y, width, height } = detection.detection.box;
 
-// Ajusta canvas 
-function fitCanvasTo(el) {
-    UI.overlay.width = el.videoWidth || el.naturalWidth || el.clientWidth;
-    UI.overlay.height = el.videoHeight || el.naturalHeight || el.clientHeight;
-    ctx = UI.overlay.getContext('2d');
-}
+    // Bounding box
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#72c6ff";
+    ctx.strokeRect(x, y, width, height);
 
-//Ordena detecciones de arriba-abajo y luego izquierda-derecha
-function sortDetectionsTopLeft(dets) {
-    const rowH = 40; // tolerancia para agrupar filas; ajusta según tamaño de rostros
-    return dets
-        .slice()
-        .sort((a, b) => {
-            const ay = a.detection.box.y, by = b.detection.box.y;
-            if (Math.abs(ay - by) > rowH) return ay - by; // filas
-            return a.detection.box.x - b.detection.box.x; // columnas
-        });
+    // Índice del rostro
+    if (indexLabel !== null) {
+        const badge = `#${indexLabel}`;
+
+        ctx.font = "12px system-ui";
+
+        const badgeWidth = Math.max(22, ctx.measureText(badge).width + 10);
+
+        ctx.fillStyle = "#0b0f12cc";
+        ctx.fillRect(x, Math.max(0, y - 40), badgeWidth, 18);
+
+        ctx.fillStyle = "#e5e7eb";
+        ctx.fillText(badge, x + 5, Math.max(13, y - 27));
+    }
+
+    // Landmarks
+    ctx.fillStyle = "#ffe082";
+
+    detection.landmarks.positions.forEach(point => {
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+    });
+
+    // Etiquetas
+    const lines = ["face-api.js", ...extraLines.filter(Boolean)];
+
+    ctx.font = "12px system-ui";
+
+    lines.forEach((text, index) => {
+        const labelY = Math.max(0, y - 22 - (index * 18));
+
+        ctx.fillStyle = "#0b0f12cc";
+        ctx.fillRect(
+            x,
+            labelY,
+            Math.max(160, ctx.measureText(text).width + 12),
+            18
+        );
+
+        ctx.fillStyle = "#e5e7eb";
+        ctx.fillText(text, x + 6, labelY + 13);
+    });
 }
 
 //#endregion
 
-//#region Funciones Camara
+//#region Panel de resultados
+
+function updateSidebarSingle(result) {
+    const { x, y, width, height } = result.detection.box;
+
+    UI.bbox.textContent = JSON.stringify({
+        x: Math.round(x),
+        y: Math.round(y),
+        w: Math.round(width),
+        h: Math.round(height)
+    }, null, 2);
+
+    const points = result.landmarks.positions
+        .slice(0, 10)
+        .map(point => ({
+            x: Math.round(point.x),
+            y: Math.round(point.y)
+        }));
+
+    UI.landmarks.textContent = JSON.stringify(points, null, 2);
+
+    UI.gesture.textContent = inferGesture(
+        result.landmarks.positions,
+        result.expressions
+    );
+
+    UI.emotion.textContent = dominantEmotionES(result.expressions);
+
+    UI.ageGender.textContent = formatAgeGenderES(
+        result.age,
+        result.gender,
+        result.genderProbability
+    );
+}
+
+//#endregion
+
+//#region Funciones de cámara
 
 async function startCameraMode() {
-    try {
-        UI.image.style.display = 'none';
-        UI.video.style.display = '';
-        UI.video.style.objectFit = 'cover';
-        UI.image.style.objectFit = 'contain';
-        UI.overlay.style.background = 'transparent';
+    const version = ++modeVersion;
 
-        resetUI();
-        cancelAnimationFrame(detectLoopHandle);
+    try {
+        stopDetectionLoop();
         stopCamera();
 
+        resetUI();
+        hidePlaceholder();
+
+        UI.image.style.display = "none";
+        UI.video.style.display = "block";
+        UI.video.style.objectFit = "contain";
+
+        UI.btnStart.disabled = true;
+        if (UI.btnStop) UI.btnStop.disabled = true;
+
+        setStatus("Solicitando acceso a la cámara...", "loading");
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error("El navegador no permite acceder a la cámara en este contexto.");
+        }
+
         const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+            video: {
+                facingMode: "user",
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+            },
             audio: false
         });
 
+        if (version !== modeVersion) {
+            stream.getTracks().forEach(track => track.stop());
+            return;
+        }
+
         UI.video.srcObject = stream;
+
         await UI.video.play();
 
+        if (version !== modeVersion) return;
+
         fitCanvasTo(UI.video);
-        currentMode = 'camera';
-        detectLoop();
-    } catch (err) {
-        UI.status.textContent = 'No se pudo acceder a la cámara';
-        UI.status.classList.add('warn');
-        console.error(err);
+
+        currentMode = "camera";
+
+        UI.btnStart.disabled = true;
+        if (UI.btnStop) UI.btnStop.disabled = false;
+
+        setStatus("Cámara activa · Analizando rostros", "ready");
+
+        detectLoop(version);
+
+    } catch (error) {
+        if (version !== modeVersion) return;
+
+        stopCamera();
+
+        currentMode = "idle";
+
+        UI.btnStart.disabled = false;
+        if (UI.btnStop) UI.btnStop.disabled = true;
+
+        showPlaceholder();
+
+        setStatus("No se pudo acceder a la cámara", "error");
+
+        console.error("Error al iniciar la cámara:", error);
     }
 }
 
 function stopCamera() {
     const stream = UI.video.srcObject;
-    if (stream && typeof stream.getTracks === 'function') {
-        stream.getTracks().forEach(t => t.stop());
+
+    if (stream?.getTracks) {
+        stream.getTracks().forEach(track => track.stop());
     }
+
     UI.video.srcObject = null;
 }
 
+function stopDetectionLoop() {
+    if (detectLoopHandle !== null) {
+        cancelAnimationFrame(detectLoopHandle);
+        detectLoopHandle = null;
+    }
+
+    detectionRunning = false;
+}
+
+function stopCameraMode() {
+    modeVersion++;
+
+    stopDetectionLoop();
+    stopCamera();
+
+    currentMode = "idle";
+
+    UI.video.style.display = "none";
+
+    if (UI.btnStart) UI.btnStart.disabled = false;
+    if (UI.btnStop) UI.btnStop.disabled = true;
+
+    resetUI();
+    showPlaceholder();
+
+    setStatus("Cámara detenida", "ready");
+}
+
 //#endregion
 
-//#region Funciones Deteccion de rostro
+//#region Detección en cámara
 
-//Detecta 1 rostro (cámara) con Tiny
 async function detectOnceVideo() {
-    const options = tinyOptions({ size: 320, score: 0.5 });
-
-    //const result = await faceapi
-    //    .detectSingleFace(UI.video, options)        
-    //    .withFaceExpressions()    
-
     const result = await faceapi
-        .detectSingleFace(UI.video, options)
+        .detectSingleFace(
+            UI.video,
+            tinyOptions({ size: 320, score: 0.5 })
+        )
         .withFaceLandmarks()
         .withFaceExpressions()
         .withAgeAndGender();
 
     clearOverlay();
 
-    if (result) {
-        const { age, gender, genderProbability } = result;
-        const ageGenderText = formatAgeGenderES(age, gender, genderProbability);
-        drawDetection(result, [ageGenderText]);
-        updateSidebarSingle(result);
-    } else {
-        resetUI();
-    }
-}
-
-//EAR para determinar ojos cerrados
-function eyeAspectRatio(pts) {
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    return (dist(pts[1], pts[5]) + dist(pts[2], pts[4])) / (2 * dist(pts[0], pts[3]));
-}
-
-//Apertura de boca (proporción vertical/horizontal)
-function mouthOpenRatio(mouthPts) {
-    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-    const vertical = dist(mouthPts[14], mouthPts[18]);
-    const horizontal = dist(mouthPts[12], mouthPts[16]);
-    return vertical / horizontal;
-}
-
-//Gesto desde landmarks + expresiones
-function inferGesture(landmarks, expressions) {
-    const leftEyeIdxs = [36, 37, 38, 39, 40, 41];
-    const rightEyeIdxs = [42, 43, 44, 45, 46, 47];
-    const mouthIdxs = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67];
-
-    const lEye = leftEyeIdxs.map(i => landmarks[i]);
-    const rEye = rightEyeIdxs.map(i => landmarks[i]);
-    const mouth = mouthIdxs.map(i => landmarks[i]);
-
-    const lEAR = eyeAspectRatio(lEye);
-    const rEAR = eyeAspectRatio(rEye);
-    const mouthRatio = mouthOpenRatio(mouth);
-
-    const smiling = (expressions.happy ?? 0) >= THRESHOLDS.SMILE;
-    const leftClosed = lEAR < THRESHOLDS.EYE_CLOSED;
-    const rightClosed = rEAR < THRESHOLDS.EYE_CLOSED;
-    const mouthOpen = mouthRatio > THRESHOLDS.MOUTH_OPEN;
-
-    if (smiling && !leftClosed && !rightClosed) return '😊 Sonrisa';
-    if (leftClosed && !rightClosed) return '😉 Guiño (ojo izquierdo)';
-    if (rightClosed && !leftClosed) return '😉 Guiño (ojo derecho)';
-    if (mouthOpen) return '😮 Boca abierta';
-    if (leftClosed && rightClosed) return '😴 Ojos cerrados';
-    return '—';
-}
-
-//Emoción dominante en español
-function dominantEmotionES(expressions) {
-    const entries = Object.entries(expressions ?? {});
-    if (!entries.length) return '—';
-    const [emo, prob] = entries.reduce((a, b) => (b[1] > a[1] ? b : a));
-    const label = EMOTION_ES[emo] ?? emo;
-    return `${label} (${prob.toFixed(2)})`;
-}
-
-//Dibuja un rostro: bbox, índice, landmarks y etiquetas (NO limpia)
-function drawDetection(detection, extraLines = [], indexLabel = null) {
-    const { x, y, width, height } = detection.detection.box;
-
-    // bbox
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#72c6ff';
-    ctx.strokeRect(x, y, width, height);
-
-    // índice (badge) opcional
-    if (indexLabel != null) {
-        const badge = `#${indexLabel}`;
-        ctx.font = '12px system-ui';
-        const w = Math.max(22, ctx.measureText(badge).width + 10);
-        const h = 18;
-        ctx.fillStyle = '#0b0f12cc';
-        ctx.fillRect(x, y - 22 - h, w, h);
-        ctx.fillStyle = '#e5e7eb';
-        ctx.fillText(badge, x + 5, y - 22 - 4);
+    if (!result) {
+        setAnalysisEmpty("No se detectó ningún rostro");
+        return;
     }
 
-    // landmarks
-    ctx.fillStyle = '#ffe082';
-    detection.landmarks.positions.forEach(p => {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
-        ctx.fill();
-    });
-
-    // etiquetas (edad/género + “face-api.js”)
-    const lines = ['face-api.js', ...extraLines.filter(Boolean)];
-    const labelHeight = 18;
-    ctx.font = '12px system-ui';
-    lines.forEach((text, i) => {
-        ctx.fillStyle = '#0b0f12cc';
-        ctx.fillRect(
-            x,
-            y - 22 - (i * labelHeight),
-            Math.max(160, ctx.measureText(text).width + 12),
-            18
-        );
-        ctx.fillStyle = '#e5e7eb';
-        ctx.fillText(text, x + 6, y - 9 - (i * labelHeight));
-    });
-}
-
-//#endregion
-
-//#region funciones auxiliares
-
-//Panel lateral: single (cámara)
-function updateSidebarSingle(r) {
-    const { x, y, width, height } = r.detection.box;
-    UI.bbox.textContent = JSON.stringify(
-        { x: Math.round(x), y: Math.round(y), w: Math.round(width), h: Math.round(height) },
-        null, 2
+    const ageGender = formatAgeGenderES(
+        result.age,
+        result.gender,
+        result.genderProbability
     );
 
-    const pts = r.landmarks.positions.slice(0, 10).map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }));
-    UI.landmarks.textContent = JSON.stringify(pts, null, 2);
-
-    const gesture = inferGesture(r.landmarks.positions, r.expressions);
-    const emotion = dominantEmotionES(r.expressions);
-    const { age, gender, genderProbability } = r;
-    const ageGender = formatAgeGenderES(age, gender, genderProbability);
-
-    UI.gesture.textContent = gesture || '—';
-    UI.emotion.textContent = emotion || '—';
-    UI.ageGender.textContent = ageGender || '—';
+    drawDetection(result, [ageGender]);
+    updateSidebarSingle(result);
 }
 
-//Detectores y opciones
-function tinyOptions({ size = 416, score = 0.5 } = {}) {
-    return new faceapi.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: score });
-}
-function ssdOptions({ minConfidence = 0.2, maxResults = 50 } = {}) {
-    return new faceapi.SsdMobilenetv1Options({ minConfidence, maxResults });
-}
+async function detectLoop(version) {
+    if (currentMode !== "camera" || version !== modeVersion) return;
 
-//Loop para cámara (repite frames)
-async function detectLoop() {
-    if (currentMode !== 'camera') return;
-    await detectOnceVideo();
-    detectLoopHandle = requestAnimationFrame(detectLoop); //Mantener la deteccion en tiempo real de la camara
+    if (detectionRunning) return;
+
+    detectionRunning = true;
+
+    try {
+        await detectOnceVideo();
+    } catch (error) {
+        console.error("Error durante la detección facial:", error);
+    } finally {
+        detectionRunning = false;
+
+        if (currentMode === "camera" && version === modeVersion) {
+            detectLoopHandle = requestAnimationFrame(() => detectLoop(version));
+        }
+    }
 }
 
 //#endregion
 
-//#region Modo Imagen
+//#region Modo imagen
 
-//Modo imagen (múltiples rostros)
 async function startImageMode(file) {
+    const version = ++modeVersion;
+
     try {
+        stopDetectionLoop();
+        stopCamera();
+
+        currentMode = "image";
 
         showLoader();
 
-        cancelAnimationFrame(detectLoopHandle);
-        stopCamera();
+        UI.btnStart.disabled = false;
+        if (UI.btnStop) UI.btnStop.disabled = true;
+
+        UI.video.style.display = "none";
+        UI.image.style.display = "block";
+        UI.image.style.objectFit = "contain";
+
+        hidePlaceholder();
+        resetUI();
+
+        setStatus("Procesando imagen...", "loading");
 
         const url = URL.createObjectURL(file);
-        UI.image.onload = async () => {
-            try {
-                UI.video.style.display = 'none';
-                UI.image.style.display = '';
-                UI.image.style.objectFit = 'contain';
-                UI.video.style.objectFit = 'cover';
-                UI.overlay.style.background = 'transparent';
 
-                fitCanvasTo(UI.image);
-                currentMode = 'image';
-                resetUI();
+        try {
+            await new Promise((resolve, reject) => {
+                UI.image.onload = resolve;
+                UI.image.onerror = () => reject(
+                    new Error("No se pudo cargar la imagen seleccionada.")
+                );
 
-                await detectAllInImage();
+                UI.image.src = url;
+            });
 
-                hideLoader();
+            if (version !== modeVersion) return;
 
-            } finally {
-                URL.revokeObjectURL(url);
+            fitCanvasTo(UI.image);
+
+            await detectAllInImage(version);
+
+            if (version === modeVersion) {
+                setStatus("Análisis de imagen completado", "ready");
             }
-        };
-        UI.image.src = url;
-    } catch (err) {
-        UI.status.textContent = 'No se pudo procesar la imagen';
-        UI.status.classList.add('warn');
-        console.error(err);
+
+        } finally {
+            URL.revokeObjectURL(url);
+            UI.image.onload = null;
+            UI.image.onerror = null;
+        }
+
+    } catch (error) {
+        if (version !== modeVersion) return;
+
+        resetUI();
+        setStatus("No se pudo procesar la imagen", "error");
+
+        console.error("Error al analizar la imagen:", error);
+
+    } finally {
+        hideLoader();
     }
 }
 
-//Detecta N rostros (imagen)
-async function detectAllInImage() {
+//#endregion
+
+//#region Detección múltiple en imagen
+
+async function detectAllInImage(version) {
     clearOverlay();
 
-    // 1) Detectar (SSD preferido; fallback Tiny)
     let results = await faceapi
-        .detectAllFaces(UI.image, ssdOptions({ minConfidence: 0.18, maxResults: 100 }))
+        .detectAllFaces(
+            UI.image,
+            ssdOptions({ minConfidence: 0.18, maxResults: 100 })
+        )
         .withFaceLandmarks()
         .withFaceExpressions()
         .withAgeAndGender();
 
-    if (!results || results.length === 0) {
+    if (version !== modeVersion) return;
+
+    if (!results?.length) {
         results = await faceapi
-            .detectAllFaces(UI.image, tinyOptions({ size: 736, score: 0.3 }))
+            .detectAllFaces(
+                UI.image,
+                tinyOptions({ size: 736, score: 0.3 })
+            )
             .withFaceLandmarks()
             .withFaceExpressions()
             .withAgeAndGender();
     }
 
-    if (!results || results.length === 0) {
-        resetUI();
+    if (version !== modeVersion) return;
+
+    if (!results?.length) {
+        setAnalysisEmpty("No se detectaron rostros en la imagen");
         return;
     }
 
-    // 2) Ordenar para que el índice coincida con lo que ves
     const ordered = sortDetectionsTopLeft(results);
 
-    // 3) Dibujar contador y cada cara con índice
     drawFaceCountBadge(ordered.length);
 
-    ordered.forEach((r, idx) => {
-        const { age, gender, genderProbability } = r;
-        const ageGenderText = formatAgeGenderES(age, gender, genderProbability);
-        drawDetection(r, [ageGenderText], idx + 1); // índice visible en el canvas
+    ordered.forEach((result, index) => {
+        const ageGender = formatAgeGenderES(
+            result.age,
+            result.gender,
+            result.genderProbability
+        );
+
+        drawDetection(result, [ageGender], index + 1);
     });
 
-    // 4) Actualizar panel con el mismo orden e índice
     UI.gesture.textContent = `${ordered.length} rostro(s) detectado(s)`;
-    UI.emotion.textContent = '—';
-    UI.ageGender.textContent = '—';
+    UI.emotion.textContent = "Análisis múltiple";
+    UI.ageGender.textContent = "Consulta los detalles técnicos";
 
-    const summaries = ordered.map((r, idx) => {
-        const { x, y, width, height } = r.detection.box;
+    const summaries = ordered.map((result, index) => {
+        const { x, y, width, height } = result.detection.box;
+
         return {
-            id: idx + 1, // 👈 mismo índice que el canvas
-            bbox: { x: Math.round(x), y: Math.round(y), w: Math.round(width), h: Math.round(height) },
-            gesture: inferGesture(r.landmarks.positions, r.expressions),
-            emotion: dominantEmotionES(r.expressions),
-            ageGender: formatAgeGenderES(r.age, r.gender, r.genderProbability)
+            id: index + 1,
+            bbox: {
+                x: Math.round(x),
+                y: Math.round(y),
+                w: Math.round(width),
+                h: Math.round(height)
+            },
+            gesture: inferGesture(
+                result.landmarks.positions,
+                result.expressions
+            ),
+            emotion: dominantEmotionES(result.expressions),
+            ageGender: formatAgeGenderES(
+                result.age,
+                result.gender,
+                result.genderProbability
+            )
         };
     });
+
     UI.bbox.textContent = JSON.stringify(summaries, null, 2);
 
-    const lm = ordered.map(r =>
-        r.landmarks.positions.slice(0, 10).map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }))
+    const landmarks = ordered.map(result =>
+        result.landmarks.positions
+            .slice(0, 10)
+            .map(point => ({
+                x: Math.round(point.x),
+                y: Math.round(point.y)
+            }))
     );
-    UI.landmarks.textContent = JSON.stringify(lm, null, 2);
-}
 
-//#endregion
-
-//#region GIF Loader
-
-function showLoader() {
-    document.getElementById('loader').style.display = 'flex';
-}
-
-function hideLoader() {
-    document.getElementById('loader').style.display = 'none';
-}
-
-//#endregion
-
-//#region Limpiar UI
-
-//Sirve para limpiar el canvas
-function clearOverlay() {
-    ctx.clearRect(0, 0, UI.overlay.width, UI.overlay.height);
-}
-
-//Limpia panel y overlay
-function resetUI() {
-    ctx && ctx.clearRect(0, 0, UI.overlay.width, UI.overlay.height);
-    UI.gesture.textContent = '—';
-    UI.emotion.textContent = '—';
-    UI.ageGender.textContent = '—';
-    UI.bbox.textContent = '—';
-    UI.landmarks.textContent = '—';
+    UI.landmarks.textContent = JSON.stringify(landmarks, null, 2);
 }
 
 //#endregion
@@ -465,19 +705,31 @@ function resetUI() {
 //#region Inicialización
 
 async function init() {
+    UI.video.style.display = "none";
+    UI.image.style.display = "none";
+
+    if (UI.btnStart) UI.btnStart.disabled = true;
+    if (UI.btnStop) UI.btnStop.disabled = true;
+
+    showPlaceholder();
+    showEmptyResults();
+
     try {
         await loadModels();
+
         UI.btnStart.disabled = false;
-        UI.status.textContent = 'Listo';
-        fitCanvasTo(UI.video);
-    } catch (err) {
-        UI.status.textContent = 'Error cargando modelos';
-        UI.status.classList.add('warn');
-        console.error(err);
+
+        setStatus("Listo para analizar", "ready");
+
+    } catch (error) {
+        setStatus("Error al cargar los modelos", "error");
+
+        console.error("Error al cargar los modelos:", error);
     }
 }
 
 //#endregion
 
-// Inicia
 init();
+
+//#endregion
